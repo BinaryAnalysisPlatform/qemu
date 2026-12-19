@@ -86,51 +86,56 @@ static char *parse_riscv_attrs(const uint8_t *data, size_t size) {
 
         const char *vendor = (const char *)(data + voff + 4);
         size_t vendor_len = strnlen(vendor, sub_size - 4) + 1;
+        size_t soff = voff + 4 + vendor_len;
+        size_t vend = voff + sub_size;
+        voff = vend;
 
-        if (!strcmp(vendor, RISCV_ATTR_VENDOR)) {
-            size_t soff = voff + 4 + vendor_len;
-            size_t vend = voff + sub_size;
+        if (strcmp(vendor, RISCV_ATTR_VENDOR)) {
+            continue;
+        }
 
-            while (soff + 5 <= vend) {
-                uint8_t sub_tag = data[soff];
-                uint32_t ssz;
-                memcpy(&ssz, data + soff + 1, 4);
-                size_t attr_end = soff + ssz;
+        while (soff + 5 <= vend) {
+            uint8_t sub_tag = data[soff];
+            uint32_t ssz;
+            memcpy(&ssz, data + soff + 1, 4);
+            if (ssz < 5) {
+                break;
+            }
+            size_t attr_start = soff + 5;
+            size_t attr_end = soff + ssz;
+            soff = attr_end;
 
-                if (sub_tag == 1 /* Tag_File */ && attr_end <= vend) {
-                    size_t p = soff + 5;
-                    while (p < attr_end) {
-                        size_t tlen;
-                        uint64_t tag = uleb128_read(data + p, attr_end - p,
-                                                    &tlen);
-                        if (!tlen) {
-                            break;
-                        }
-                        p += tlen;
-                        if (p >= attr_end) {
-                            break;
-                        }
-                        if (tag == TAG_RISCV_ARCH) {
-                            return g_strdup((const char *)(data + p));
-                        }
-                        /* Skip value: odd tags are NTBS, even are ULEB128. */
-                        if (tag & 1) {
-                            p += strnlen((const char *)(data + p),
-                                         attr_end - p) + 1;
-                        } else {
-                            size_t skip;
-                            uleb128_read(data + p, attr_end - p, &skip);
-                            if (!skip) {
-                                break;
-                            }
-                            p += skip;
-                        }
-                    }
+            if (sub_tag != 1 /* Tag_File */ || attr_end > vend) {
+                continue;
+            }
+
+            size_t p = attr_start;
+            while (p < attr_end) {
+                size_t tlen;
+                uint64_t tag = uleb128_read(data + p, attr_end - p, &tlen);
+                if (!tlen) {
+                    break;
                 }
-                soff = attr_end;
+                p += tlen;
+                if (p >= attr_end) {
+                    break;
+                }
+                if (tag == TAG_RISCV_ARCH) {
+                    return g_strdup((const char *)(data + p));
+                }
+                /* Skip value: odd tags are NTBS, even are ULEB128. */
+                if (tag & 1) {
+                    p += strnlen((const char *)(data + p), attr_end - p) + 1;
+                } else {
+                    size_t skip;
+                    uleb128_read(data + p, attr_end - p, &skip);
+                    if (!skip) {
+                        break;
+                    }
+                    p += skip;
+                }
             }
         }
-        voff += sub_size;
     }
     return NULL;
 }
